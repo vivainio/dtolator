@@ -40,7 +40,6 @@ Convert OpenAPI schema JSON files to Zod schema definitions or TypeScript interf
 * `--python-dict` — Generate Python TypedDict definitions
 * `--dotnet` — Generate C# classes with System.Text.Json serialization
 * `--json-schema` — Generate JSON Schema output
-* `-e`, `--endpoints` — Generate API endpoint types from OpenAPI paths
 * `--rust-serde` — Generate Rust structs with Serde serialization/deserialization
 * `--markdown` — Generate Markdown API documentation
 * `--markdown-minimal` — Generate minimal Markdown (endpoints + types only, no tables or prose)

@@ -19,7 +19,6 @@ nav = [
     { "Fetch client" = "fetch.md" },
     { "React Query hooks" = "react-query.md" },
     { "Angular services" = "angular.md" },
-    { "Endpoint types" = "endpoints.md" },
   ] },
   { "Other languages" = "other-languages.md" },
   { "Reference" = [

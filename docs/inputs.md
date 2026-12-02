@@ -8,7 +8,7 @@ Give dtolator exactly one input.
 | `--from-json <FILE>` | A plain JSON sample | Quick types for a payload you have but no schema for. |
 | `--from-json-schema <FILE>` | A JSON Schema file | Types from an existing schema. |
 
-The generators that talk about HTTP (`--fetch`, `--angular`, `--endpoints`) need `--from-openapi`. They stop with an error on the other two inputs, because a JSON sample or a schema has no paths.
+The generators that talk about HTTP (`--fetch` and `--angular`) need `--from-openapi`. They stop with an error on the other two inputs, because a JSON sample or a schema has no paths.
 
 ## From OpenAPI
 

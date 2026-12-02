@@ -26,5 +26,5 @@
     "allowJs": true
   },
   "include": ["**/*.ts"],
-  "exclude": ["node_modules", "dist", "target", "test-output", "output-samples/endpoints-test"]
+  "exclude": ["node_modules", "dist", "target", "test-output"]
 }

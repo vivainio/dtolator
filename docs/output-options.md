@@ -25,7 +25,6 @@ The directory is created if it does not exist. Which files appear depends on the
 | `--fetch` | `client.ts`, `<tag>-api.ts` per tag, plus `dto.ts` (and `schema.ts` with `--zod`) |
 | `--fetch --with-react-tanstack-query` | the above plus `<tag>-hooks.ts` per tag |
 | `--angular` | `<tag>-api.ts` per tag, plus `dto.ts` (and `schema.ts` with `--zod`) |
-| `--endpoints` | `endpoints.ts` |
 | `--pydantic` | `models.py` and `__init__.py` |
 | `--python-dict` | `typed_dicts.py` |
 | `--rust-serde` | `models.rs` |
