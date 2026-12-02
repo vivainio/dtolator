@@ -51,3 +51,8 @@ dist/
 .cursor/rules/general/
 .cursor/rules/python/
 /.gemini/
+
+# Documentation book
+site/
+.venv-docs/
+docs/assets/reading-tools/

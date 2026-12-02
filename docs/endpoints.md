@@ -1,4 +1,4 @@
-# Advanced Topics
+# Endpoint types
 
 ## Generated API Endpoints
 
@@ -11,7 +11,7 @@ dtolator --from-openapi your-api.json --endpoints -o ./output
 
 This generates strongly-typed endpoint definitions that enable compile-time type safety for all API calls.
 
-> **Note:** For Angular users, there is easier built-in support for generating complete API clients directly. See the [Angular Integration](../README.md#angular-integration) section in the README, or generate services with `dtolator --from-openapi your-api.json --angular -o ./output`. This approach handles routing, HTTP methods, and service injection automatically.
+> **Note:** For Angular users, there is easier built-in support for generating complete API clients directly. See the [Angular Integration](angular.md) section in the README, or generate services with `dtolator --from-openapi your-api.json --angular -o ./output`. This approach handles routing, HTTP methods, and service injection automatically.
 
 ### Format
 
