@@ -10,7 +10,7 @@ Code generator that converts OpenAPI schemas, plain JSON, and JSON Schema files 
 
 | Flag | Output |
 |------|--------|
-| *(default)* | Zod schemas (stdout) |
+| *(default)* | TypeScript interfaces (stdout) |
 | `--typescript` / `-t` | TypeScript interfaces |
 | `--zod` / `-z` | Zod schemas + TypeScript DTOs |
 | `--angular` / `-a` | Angular API services |
@@ -81,7 +81,7 @@ dtolator --from-json data.json --typescript --root MyType
 dtolator --from-json-schema schema.json --pydantic
 ```
 
-For the complete flag reference, see [docs/cli.md](https://github.com/vivainio/dtolator/blob/main/docs/cli.md) (generated from
+Full documentation is in [the dtolator book](https://vivainio.github.io/dtolator/). For the complete flag reference, see [docs/cli.md](https://github.com/vivainio/dtolator/blob/main/docs/cli.md) (generated from
 the CLI definition; run `DTOLATOR_TEST_REFRESH=1 cargo test` to regenerate).
 
 ### Input types
@@ -109,7 +109,7 @@ Exactly one required:
 - `--api-url-variable <NAME>` — Global variable name for API URL (default: `API_URL`)
 - `--ignore-operation-id` — Derive method names from the operation `summary`, ignoring `operationId`
 
-See [ANGULAR.md](https://github.com/vivainio/dtolator/blob/main/ANGULAR.md) for detailed Angular integration docs.
+See [the Angular chapter](https://vivainio.github.io/dtolator/angular/) for detailed Angular integration docs.
 
 ## OpenAPI features supported
 
@@ -132,7 +132,7 @@ python run-tests.py                  # Integration test suite
 python run-tests.py --refresh        # Update expected outputs after intentional changes
 ```
 
-See [ADVANCED.md](https://github.com/vivainio/dtolator/blob/main/ADVANCED.md) for endpoint generation details.
+See [the endpoint types chapter](https://vivainio.github.io/dtolator/endpoints/) for endpoint generation details.
 
 ## License
 
