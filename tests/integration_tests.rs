@@ -250,13 +250,6 @@ impl TestSuite {
                 command_args: vec!["--from-json-schema".to_string(), "--pydantic".to_string()],
                 expected_dir: "output-samples/from-json-schema-pydantic".to_string(),
             },
-            // Endpoints generator test
-            TestCase {
-                name: "Endpoints Test".to_string(),
-                input_file: "input-files/openapi/simple-sample.json".to_string(),
-                command_args: vec!["--from-openapi".to_string(), "--endpoints".to_string()],
-                expected_dir: "output-samples/endpoints-test".to_string(),
-            },
             // Pydantic advanced features test
             TestCase {
                 name: "Pydantic Advanced Features".to_string(),
@@ -805,8 +798,6 @@ impl TestSuite {
             GeneratorType::RustSerde
         } else if command_args.iter().any(|arg| arg == "--json-schema") {
             GeneratorType::JsonSchema
-        } else if command_args.iter().any(|arg| arg == "--endpoints") {
-            GeneratorType::Endpoints
         } else if command_args.iter().any(|arg| arg == "--markdown-minimal") {
             GeneratorType::MarkdownMinimal
         } else if command_args.iter().any(|arg| arg == "--markdown") {

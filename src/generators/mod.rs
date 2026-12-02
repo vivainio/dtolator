@@ -1,7 +1,6 @@
 pub mod angular;
 pub mod common;
 pub mod dotnet;
-pub mod endpoints;
 pub mod fetch;
 pub mod import_generator;
 pub mod json_schema;

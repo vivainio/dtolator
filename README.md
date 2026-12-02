@@ -20,7 +20,6 @@ Code generator that converts OpenAPI schemas, plain JSON, and JSON Schema files 
 | `--python-dict` | Python TypedDict definitions |
 | `--dotnet` | C# classes (System.Text.Json) |
 | `--json-schema` | JSON Schema |
-| `--endpoints` / `-e` | API endpoint types |
 | `--rust-serde` | Rust structs with Serde |
 
 ## Installation
@@ -131,8 +130,6 @@ cargo test                           # Run all tests
 python run-tests.py                  # Integration test suite
 python run-tests.py --refresh        # Update expected outputs after intentional changes
 ```
-
-See [the endpoint types chapter](https://vivainio.github.io/dtolator/endpoints/) for endpoint generation details.
 
 ## License
 

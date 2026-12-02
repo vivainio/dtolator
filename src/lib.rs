@@ -10,7 +10,7 @@ pub mod openapi;
 use generators::fetch::FetchGenerator;
 pub use generators::pydantic::PydanticVersion;
 use generators::{
-    Generator, angular::AngularGenerator, dotnet::DotNetGenerator, endpoints::EndpointsGenerator,
+    Generator, angular::AngularGenerator, dotnet::DotNetGenerator,
     json_schema::JsonSchemaGenerator, markdown::MarkdownGenerator, pydantic::PydanticGenerator,
     python_dict::PythonDictGenerator, rust_serde::RustSerdeGenerator,
     typescript::TypeScriptGenerator, zod::ZodGenerator,
@@ -42,7 +42,6 @@ pub enum GeneratorType {
     PythonDict,
     DotNet,
     JsonSchema,
-    Endpoints,
     RustSerde,
     Markdown,
     MarkdownMinimal,
@@ -174,9 +173,6 @@ impl GenerateOptions {
             }
             GeneratorType::JsonSchema => {
                 parts.push("--json-schema".to_string());
-            }
-            GeneratorType::Endpoints => {
-                parts.push("--endpoints".to_string());
             }
             GeneratorType::Zod => {
                 parts.push("--zod".to_string());
@@ -392,14 +388,8 @@ pub fn generate(options: GenerateOptions) -> Result<()> {
             write_if_changed(&dto_path, &ts_output)?;
             written_files.push("dto.ts".to_string());
         }
-        GeneratorType::TypeScript | GeneratorType::Endpoints => {
-            if matches!(options.generator_type, GeneratorType::Endpoints) {
-                let generator = EndpointsGenerator::new();
-                let output = generator.generate_with_command(&schema, &command_string)?;
-                let endpoints_path = options.output_dir.join("endpoints.ts");
-                write_if_changed(&endpoints_path, &output)?;
-                written_files.push("endpoints.ts".to_string());
-            } else if options.with_zod {
+        GeneratorType::TypeScript => {
+            if options.with_zod {
                 // TypeScript + Zod (same behavior as CLI with --typescript --zod)
                 let zod_generator = ZodGenerator::new().with_enum_style(ts_enum_style);
                 let zod_output = zod_generator.generate_with_command(&schema, &command_string)?;
@@ -553,10 +543,6 @@ pub struct Cli {
     #[arg(long)]
     pub json_schema: bool,
 
-    /// Generate API endpoint types from OpenAPI paths
-    #[arg(short, long)]
-    pub endpoints: bool,
-
     /// Generate Rust structs with Serde serialization/deserialization
     #[arg(long)]
     pub rust_serde: bool,
@@ -649,8 +635,6 @@ impl Cli {
             GeneratorType::DotNet
         } else if self.json_schema {
             GeneratorType::JsonSchema
-        } else if self.endpoints {
-            GeneratorType::Endpoints
         } else if self.rust_serde {
             GeneratorType::RustSerde
         } else if self.markdown_minimal {
@@ -748,13 +732,6 @@ where
         ));
     }
 
-    // Validate that endpoints generation is only used with OpenAPI input
-    if cli.endpoints && cli.from_openapi.is_none() {
-        return Err(anyhow::anyhow!(
-            "--endpoints flag requires --from-openapi input. API endpoint types need path information that is only available in OpenAPI specifications."
-        ));
-    }
-
     // Validate that promises flag is only used with Angular
     if cli.promises && !cli.angular {
         return Err(anyhow::anyhow!(
@@ -833,9 +810,6 @@ fn build_single_output(cli: &Cli) -> Result<String> {
     let ts_enum_style = options.ts_enum_style;
 
     let output = match options.generator_type {
-        GeneratorType::Endpoints => {
-            EndpointsGenerator::new().generate_with_command(&schema, &command_string)?
-        }
         GeneratorType::Angular => AngularGenerator::new()
             .with_zod_validation(options.with_zod)
             .with_promises(options.with_promises)

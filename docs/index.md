@@ -11,7 +11,6 @@ Use it when you want the types, validators and API clients for a service to come
 - [Fetch client](fetch.md) generates plain `async` functions that work in any framework.
 - [React Query hooks](react-query.md) adds TanStack Query hooks on top of the fetch client.
 - [Angular services](angular.md) generates injectable services using `HttpClient`.
-- [Endpoint types](endpoints.md) generates a typed map of every `METHOD /path`.
 - [Other languages](other-languages.md) covers Pydantic, TypedDict, Rust Serde, C#, JSON Schema and Markdown.
 - [Command-line reference](cli.md) lists every flag. It is generated from the CLI definition.
 - [Supported OpenAPI features](openapi-support.md) says what the generators read from a spec.
@@ -26,7 +25,6 @@ Use it when you want the types, validators and API clients for a service to come
 | `--fetch` | Framework-neutral `fetch` client |
 | `--fetch --with-react-tanstack-query` | The fetch client plus React Query hooks |
 | `--angular` / `-a` | Angular API services |
-| `--endpoints` / `-e` | Typed map of API endpoints |
 | `--pydantic` | Python Pydantic models |
 | `--python-dict` | Python `TypedDict` definitions |
 | `--rust-serde` | Rust structs with Serde |

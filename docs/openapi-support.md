@@ -15,7 +15,7 @@ dtolator reads OpenAPI 3.0 and 3.1 documents in JSON. This page lists what the g
 
 ## Paths
 
-Used by `--fetch`, `--angular`, `--endpoints` and the Markdown generators:
+Used by `--fetch`, `--angular` and the Markdown generators:
 
 - The methods `GET`, `POST`, `PUT`, `DELETE` and `PATCH`
 - Path, query and header parameters
