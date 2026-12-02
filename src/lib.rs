@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 pub mod generators;
 pub mod openapi;
 
+use generators::fetch::FetchGenerator;
 pub use generators::pydantic::PydanticVersion;
 use generators::{
     Generator, angular::AngularGenerator, dotnet::DotNetGenerator, endpoints::EndpointsGenerator,
@@ -35,6 +36,7 @@ pub enum InputType {
 pub enum GeneratorType {
     TypeScript,
     Angular,
+    Fetch,
     Zod,
     Pydantic,
     PythonDict,
@@ -99,6 +101,7 @@ pub struct GenerateOptions {
     pub pydantic_version: PydanticVersion,
     pub with_zod: bool,
     pub with_promises: bool,
+    pub with_react_tanstack_query: bool,
     pub hide_version: bool,
     pub root_name: String,
     pub debug: bool,
@@ -136,8 +139,13 @@ impl GenerateOptions {
             }
         }
 
-        // For Angular, put --zod before --angular; for others, main generator first
-        if self.with_zod && matches!(self.generator_type, GeneratorType::Angular) {
+        // For Angular/fetch, put --zod before the generator flag; for others, main generator first
+        if self.with_zod
+            && matches!(
+                self.generator_type,
+                GeneratorType::Angular | GeneratorType::Fetch
+            )
+        {
             parts.push("--zod".to_string());
         }
 
@@ -148,6 +156,9 @@ impl GenerateOptions {
             }
             GeneratorType::Angular => {
                 parts.push("--angular".to_string());
+            }
+            GeneratorType::Fetch => {
+                parts.push("--fetch".to_string());
             }
             GeneratorType::Pydantic => {
                 parts.push("--pydantic".to_string());
@@ -185,7 +196,7 @@ impl GenerateOptions {
         if self.with_zod
             && !matches!(
                 self.generator_type,
-                GeneratorType::Angular | GeneratorType::Zod
+                GeneratorType::Angular | GeneratorType::Fetch | GeneratorType::Zod
             )
         {
             parts.push("--zod".to_string());
@@ -193,6 +204,10 @@ impl GenerateOptions {
 
         if self.with_promises {
             parts.push("--promises".to_string());
+        }
+
+        if self.with_react_tanstack_query {
+            parts.push("--with-react-tanstack-query".to_string());
         }
 
         if self.debug {
@@ -300,6 +315,27 @@ pub fn generate(options: GenerateOptions) -> Result<()> {
                 options.ignore_operation_id,
                 options.ts_enum_style,
             )?;
+        }
+        GeneratorType::Fetch => {
+            let fetch_generator = FetchGenerator::new()
+                .with_tanstack_query(options.with_react_tanstack_query)
+                .with_zod_validation(options.with_zod)
+                .with_ignore_operation_id(options.ignore_operation_id);
+            written_files.extend(write_ts_support_files(
+                &schema,
+                &options.output_dir,
+                options.with_zod,
+                &command_string,
+                &options.skip_files,
+                options.ts_enum_style,
+                None,
+            )?);
+            for (name, content) in fetch_generator.generate_files(&schema, &command_string)? {
+                if !options.skip_files.contains(&name) {
+                    write_if_changed(&options.output_dir.join(&name), &content)?;
+                    written_files.push(name);
+                }
+            }
         }
         GeneratorType::Pydantic => {
             let pydantic_generator = PydanticGenerator::new(options.pydantic_version);
@@ -473,8 +509,8 @@ pub struct Cli {
     pub output: Option<PathBuf>,
 
     /// Write the combined output to a single file (mutually exclusive with --output;
-    /// --angular emits multiple files, so use --output with a directory there instead)
-    #[arg(long, conflicts_with_all = ["output", "angular"])]
+    /// --angular and --fetch emit multiple files, so use --output with a directory there instead)
+    #[arg(long, conflicts_with_all = ["output", "angular", "fetch"])]
     pub output_file: Option<PathBuf>,
 
     /// Generate TypeScript interfaces instead of Zod schemas (when not using output directory)
@@ -488,6 +524,14 @@ pub struct Cli {
     /// Generate Angular API services (creates multiple service files and utilities)
     #[arg(short, long)]
     pub angular: bool,
+
+    /// Generate framework-neutral fetch API functions (client.ts plus one module per tag)
+    #[arg(long)]
+    pub fetch: bool,
+
+    /// With --fetch, also generate React Query hooks (<tag>-hooks.ts) using @tanstack/react-query
+    #[arg(long = "with-react-tanstack-query")]
+    pub with_react_tanstack_query: bool,
 
     /// Generate Pydantic BaseModel classes for Python
     #[arg(long)]
@@ -595,6 +639,8 @@ impl Cli {
 
         let generator_type = if self.angular {
             GeneratorType::Angular
+        } else if self.fetch {
+            GeneratorType::Fetch
         } else if self.pydantic || self.pydantic_version.is_some() {
             GeneratorType::Pydantic
         } else if self.python_dict {
@@ -625,6 +671,7 @@ impl Cli {
             pydantic_version: self.pydantic_version.unwrap_or(PydanticVersion::V1),
             with_zod: self.zod,
             with_promises: self.promises,
+            with_react_tanstack_query: self.with_react_tanstack_query,
             hide_version: self.hide_version,
             root_name: self.root.clone(),
             debug: self.debug,
@@ -683,6 +730,24 @@ where
         ));
     }
 
+    if cli.fetch && cli.from_openapi.is_none() {
+        return Err(anyhow::anyhow!(
+            "--fetch flag requires --from-openapi input. Fetch clients need API endpoint information that is only available in OpenAPI specifications."
+        ));
+    }
+
+    if cli.with_react_tanstack_query && !cli.fetch {
+        return Err(anyhow::anyhow!(
+            "--with-react-tanstack-query can only be used with --fetch. Use --fetch --with-react-tanstack-query to generate React Query hooks on top of the fetch client."
+        ));
+    }
+
+    if cli.fetch && cli.angular {
+        return Err(anyhow::anyhow!(
+            "--fetch and --angular are mutually exclusive: choose one API client generator."
+        ));
+    }
+
     // Validate that endpoints generation is only used with OpenAPI input
     if cli.endpoints && cli.from_openapi.is_none() {
         return Err(anyhow::anyhow!(
@@ -698,7 +763,7 @@ where
     }
 
     // clap guarantees --output and --output-file never appear together (and that
-    // --output-file is never paired with --angular), so the three targets are exhaustive.
+    // --output-file is never paired with --angular or --fetch), so the three targets are exhaustive.
     match cli.output_target() {
         OutputTarget::File(output_path) => {
             // Single combined output to one file; create the parent dir if needed.
@@ -778,6 +843,11 @@ fn build_single_output(cli: &Cli) -> Result<String> {
             .with_api_url_variable(options.api_url_variable.clone())
             .with_ignore_operation_id(options.ignore_operation_id)
             .generate_with_command(&schema, &command_string)?,
+        GeneratorType::Fetch => FetchGenerator::new()
+            .with_tanstack_query(options.with_react_tanstack_query)
+            .with_zod_validation(options.with_zod)
+            .with_ignore_operation_id(options.ignore_operation_id)
+            .generate_with_command(&schema, &command_string)?,
         GeneratorType::Pydantic => PydanticGenerator::new(options.pydantic_version)
             .generate_with_command(&schema, &command_string)?,
         GeneratorType::PythonDict => {
@@ -839,59 +909,15 @@ fn generate_angular_services(
     let output = angular_generator.generate_with_command(schema, command_string)?;
 
     // Also generate DTOs and utility function
-    let dto_path = output_dir.join("dto.ts");
-    let mut files_generated: Vec<String> = Vec::new();
-    if with_zod {
-        // Generate Zod schemas first
-        let zod_generator = ZodGenerator::new().with_enum_style(ts_enum_style);
-        let zod_output = zod_generator.generate_with_command(schema, command_string)?;
-
-        let schema_path = output_dir.join("schema.ts");
-        if !skip_files.contains(&"schema.ts".to_string()) {
-            write_if_changed(&schema_path, &zod_output)?;
-            files_generated.push("schema.ts".to_string());
-        }
-
-        // Generate dto.ts with query/header param types (request body types live in schema.ts)
-        let ts_generator = TypeScriptGenerator::new()
-            .with_enum_style(ts_enum_style)
-            .with_service_method_links(ignore_operation_id);
-        let mut ts_output = ts_generator.generate_with_imports(schema, command_string)?;
-
-        let header_param_types = ts_generator.generate_header_param_types(schema)?;
-        if !header_param_types.trim().is_empty() {
-            ts_output.push('\n');
-            ts_output.push_str(&header_param_types);
-        }
-
-        if ts_output.contains("export ") && !skip_files.contains(&"dto.ts".to_string()) {
-            write_if_changed(&dto_path, &ts_output)?;
-            files_generated.push("dto.ts".to_string());
-        }
-    } else {
-        // Generate only TypeScript interfaces
-        let ts_generator = TypeScriptGenerator::new()
-            .with_enum_style(ts_enum_style)
-            .with_service_method_links(ignore_operation_id);
-        let mut dto_output = ts_generator.generate_with_command(schema, command_string)?;
-
-        let query_param_types = ts_generator.generate_query_param_types(schema)?;
-        if !query_param_types.trim().is_empty() {
-            dto_output.push('\n');
-            dto_output.push_str(&query_param_types);
-        }
-
-        let header_param_types = ts_generator.generate_header_param_types(schema)?;
-        if !header_param_types.trim().is_empty() {
-            dto_output.push('\n');
-            dto_output.push_str(&header_param_types);
-        }
-
-        if !skip_files.contains(&"dto.ts".to_string()) {
-            write_if_changed(&dto_path, &dto_output)?;
-            files_generated.push("dto.ts".to_string());
-        }
-    }
+    let mut files_generated = write_ts_support_files(
+        schema,
+        output_dir,
+        with_zod,
+        command_string,
+        skip_files,
+        ts_enum_style,
+        Some(ignore_operation_id),
+    )?;
 
     if debug {
         println!("🔍 [DEBUG] Raw Angular generator output:");
@@ -989,6 +1015,77 @@ fn generate_angular_services(
     println!("Generated Angular API files:");
     for file in &files_generated {
         println!("  - {}", output_dir.join(file).display());
+    }
+
+    Ok(files_generated)
+}
+
+/// Write the shared `schema.ts` (with zod) and `dto.ts` that API client generators import from.
+/// `service_links` enables doc links to generated Angular service methods (`Some(ignore_operation_id)`).
+fn write_ts_support_files(
+    schema: &OpenApiSchema,
+    output_dir: &Path,
+    with_zod: bool,
+    command_string: &str,
+    skip_files: &[String],
+    ts_enum_style: TsEnumStyle,
+    service_links: Option<bool>,
+) -> Result<Vec<String>> {
+    let new_ts_generator = || {
+        let generator = TypeScriptGenerator::new().with_enum_style(ts_enum_style);
+        match service_links {
+            Some(ignore_operation_id) => generator.with_service_method_links(ignore_operation_id),
+            None => generator,
+        }
+    };
+    let dto_path = output_dir.join("dto.ts");
+    let mut files_generated: Vec<String> = Vec::new();
+    if with_zod {
+        // Generate Zod schemas first
+        let zod_generator = ZodGenerator::new().with_enum_style(ts_enum_style);
+        let zod_output = zod_generator.generate_with_command(schema, command_string)?;
+
+        let schema_path = output_dir.join("schema.ts");
+        if !skip_files.contains(&"schema.ts".to_string()) {
+            write_if_changed(&schema_path, &zod_output)?;
+            files_generated.push("schema.ts".to_string());
+        }
+
+        // Generate dto.ts with query/header param types (request body types live in schema.ts)
+        let ts_generator = new_ts_generator();
+        let mut ts_output = ts_generator.generate_with_imports(schema, command_string)?;
+
+        let header_param_types = ts_generator.generate_header_param_types(schema)?;
+        if !header_param_types.trim().is_empty() {
+            ts_output.push('\n');
+            ts_output.push_str(&header_param_types);
+        }
+
+        if ts_output.contains("export ") && !skip_files.contains(&"dto.ts".to_string()) {
+            write_if_changed(&dto_path, &ts_output)?;
+            files_generated.push("dto.ts".to_string());
+        }
+    } else {
+        // Generate only TypeScript interfaces
+        let ts_generator = new_ts_generator();
+        let mut dto_output = ts_generator.generate_with_command(schema, command_string)?;
+
+        let query_param_types = ts_generator.generate_query_param_types(schema)?;
+        if !query_param_types.trim().is_empty() {
+            dto_output.push('\n');
+            dto_output.push_str(&query_param_types);
+        }
+
+        let header_param_types = ts_generator.generate_header_param_types(schema)?;
+        if !header_param_types.trim().is_empty() {
+            dto_output.push('\n');
+            dto_output.push_str(&header_param_types);
+        }
+
+        if !skip_files.contains(&"dto.ts".to_string()) {
+            write_if_changed(&dto_path, &dto_output)?;
+            files_generated.push("dto.ts".to_string());
+        }
     }
 
     Ok(files_generated)

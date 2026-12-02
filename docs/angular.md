@@ -1,7 +1,14 @@
-# Angular API Generation Documentation
+# Angular services
 
-## Overview
+`--angular` generates one injectable Angular service per tag, using `HttpClient`. It needs `--from-openapi`. Add `--zod` to validate responses, and `--promises` to return promises instead of observables.
 
+```sh
+dtolator --from-openapi api.json -o ./src/app/api --angular --zod
+```
+
+What gets written:
+
+```
 api-output/
 ├── dto.ts                    # TypeScript type re-exports from schema.ts
 ├── schema.ts                 # Zod validation schemas with runtime validation

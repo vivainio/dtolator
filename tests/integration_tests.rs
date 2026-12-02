@@ -407,6 +407,50 @@ impl TestSuite {
                 command_args: vec!["--angular".to_string()],
                 expected_dir: "output-samples/angular-multiword-tag".to_string(),
             },
+            // Fetch client tests
+            TestCase {
+                name: "Fetch Simple Sample with Zod".to_string(),
+                input_file: "input-files/openapi/simple-sample.json".to_string(),
+                command_args: vec!["--fetch".to_string(), "--zod".to_string()],
+                expected_dir: "output-samples/fetch/simple-sample".to_string(),
+            },
+            TestCase {
+                name: "Fetch React TanStack Query Simple Sample".to_string(),
+                input_file: "input-files/openapi/simple-sample.json".to_string(),
+                command_args: vec![
+                    "--fetch".to_string(),
+                    "--zod".to_string(),
+                    "--with-react-tanstack-query".to_string(),
+                ],
+                expected_dir: "output-samples/fetch-react-tanstack-query/simple-sample".to_string(),
+            },
+            TestCase {
+                name: "Fetch React TanStack Query Full Sample".to_string(),
+                input_file: "input-files/openapi/full-sample.json".to_string(),
+                command_args: vec![
+                    "--fetch".to_string(),
+                    "--with-react-tanstack-query".to_string(),
+                ],
+                expected_dir: "output-samples/fetch-react-tanstack-query/full-sample".to_string(),
+            },
+            TestCase {
+                name: "Fetch Full Sample".to_string(),
+                input_file: "input-files/openapi/full-sample.json".to_string(),
+                command_args: vec!["--fetch".to_string()],
+                expected_dir: "output-samples/fetch/full-sample".to_string(),
+            },
+            TestCase {
+                name: "Fetch OperationId Param Types".to_string(),
+                input_file: "input-files/openapi/test-operation-id-param-types.json".to_string(),
+                command_args: vec!["--fetch".to_string()],
+                expected_dir: "output-samples/fetch-operation-id-param-types".to_string(),
+            },
+            TestCase {
+                name: "Fetch Multipart with Zod".to_string(),
+                input_file: "input-files/openapi/test-multipart.json".to_string(),
+                command_args: vec!["--fetch".to_string(), "--zod".to_string()],
+                expected_dir: "output-samples/fetch-multipart-zod".to_string(),
+            },
             // Multipart/form-data tests
             TestCase {
                 name: "Multipart Angular with Zod".to_string(),
@@ -749,6 +793,8 @@ impl TestSuite {
     fn determine_generator_type(command_args: &[String]) -> GeneratorType {
         if command_args.iter().any(|arg| arg == "--angular") {
             GeneratorType::Angular
+        } else if command_args.iter().any(|arg| arg == "--fetch") {
+            GeneratorType::Fetch
         } else if command_args.iter().any(|arg| arg == "--pydantic") {
             GeneratorType::Pydantic
         } else if command_args.iter().any(|arg| arg == "--python-dict") {
@@ -791,6 +837,10 @@ impl TestSuite {
         let pydantic_version = Self::determine_pydantic_version(&test_case.command_args);
         let with_zod = test_case.command_args.iter().any(|arg| arg == "--zod");
         let with_promises = test_case.command_args.iter().any(|arg| arg == "--promises");
+        let with_react_tanstack_query = test_case
+            .command_args
+            .iter()
+            .any(|arg| arg == "--with-react-tanstack-query");
 
         // Parse skip_files from command_args
         let mut skip_files = Vec::new();
@@ -814,6 +864,7 @@ impl TestSuite {
             pydantic_version,
             with_zod,
             with_promises,
+            with_react_tanstack_query,
             hide_version: true,
             root_name: "Root".to_string(),
             debug: false,
@@ -1168,6 +1219,7 @@ fn test_delete_old_removes_files_not_kept_by_current_run() {
         pydantic_version: PydanticVersion::V1,
         with_zod: false,
         with_promises: false,
+        with_react_tanstack_query: false,
         hide_version: true,
         root_name: "Root".to_string(),
         debug: false,

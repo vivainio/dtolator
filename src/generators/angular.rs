@@ -454,7 +454,7 @@ impl AngularGenerator {
         Ok(method)
     }
 
-    fn get_method_name(&self, operation: &Operation) -> String {
+    pub(crate) fn get_method_name(&self, operation: &Operation) -> String {
         Self::method_name(operation, self.ignore_operation_id)
     }
 
@@ -608,7 +608,7 @@ impl AngularGenerator {
         Ok(params.join(", "))
     }
 
-    fn get_return_type(&self, operation: &Operation) -> Result<String> {
+    pub(crate) fn get_return_type(&self, operation: &Operation) -> Result<String> {
         if let Some(responses) = &operation.responses
             && let Some(success_response) = responses.get("200").or_else(|| responses.get("201"))
             && let Some(content) = &success_response.content
@@ -632,7 +632,11 @@ impl AngularGenerator {
         }
     }
 
-    fn collect_imports(&self, operation: &Operation, service_data: &mut ServiceData) -> Result<()> {
+    pub(crate) fn collect_imports(
+        &self,
+        operation: &Operation,
+        service_data: &mut ServiceData,
+    ) -> Result<()> {
         // Collect response types (always import both type and schema when using Zod)
         if let Some(responses) = &operation.responses
             && let Some(success_response) = responses.get("200").or_else(|| responses.get("201"))
@@ -807,7 +811,7 @@ impl AngularGenerator {
     }
 
     // Helper methods
-    fn extract_path_params(&self, path: &str) -> Vec<String> {
+    pub(crate) fn extract_path_params(&self, path: &str) -> Vec<String> {
         let mut params = Vec::new();
         let mut chars = path.chars();
 
@@ -829,7 +833,7 @@ impl AngularGenerator {
         params
     }
 
-    fn get_parameter_type(&self, parameter: &Parameter) -> String {
+    pub(crate) fn get_parameter_type(&self, parameter: &Parameter) -> String {
         if let Some(schema) = &parameter.schema {
             // Use the same logic as get_schema_type_name to handle references properly
             self.get_schema_type_name(schema)
@@ -839,7 +843,7 @@ impl AngularGenerator {
     }
 
     #[allow(clippy::only_used_in_recursion)]
-    fn get_schema_type_name(&self, schema: &crate::openapi::Schema) -> String {
+    pub(crate) fn get_schema_type_name(&self, schema: &crate::openapi::Schema) -> String {
         match schema {
             crate::openapi::Schema::Reference { reference, .. } => reference
                 .strip_prefix("#/components/schemas/")
@@ -865,7 +869,7 @@ impl AngularGenerator {
         }
     }
 
-    fn to_camel_case(&self, input: &str) -> String {
+    pub(crate) fn to_camel_case(&self, input: &str) -> String {
         let mut result = String::new();
         let mut capitalize_next = false;
 
@@ -883,7 +887,7 @@ impl AngularGenerator {
         result
     }
 
-    fn to_kebab_case(&self, input: &str) -> String {
+    pub(crate) fn to_kebab_case(&self, input: &str) -> String {
         let chars: Vec<char> = input.chars().collect();
         let mut result = String::new();
 
@@ -916,7 +920,7 @@ impl AngularGenerator {
         result
     }
 
-    fn generate_formdata_conversion(
+    pub(crate) fn generate_formdata_conversion(
         &self,
         method: &mut String,
         schema: &crate::openapi::Schema,
@@ -1049,7 +1053,7 @@ impl AngularGenerator {
     }
 
     /// Generate the fill-url utility function
-    fn format_path_template(&self, path: &str) -> String {
+    pub(crate) fn format_path_template(&self, path: &str) -> String {
         let mut template = path.to_string();
         if !template.starts_with('/') {
             template.insert(0, '/');
@@ -1193,7 +1197,7 @@ impl AngularGenerator {
     }
 
     /// Resolve a schema reference by looking it up in components.schemas
-    fn resolve_schema_ref<'a>(
+    pub(crate) fn resolve_schema_ref<'a>(
         &self,
         schema: &'a crate::openapi::Schema,
         full_schema: &'a OpenApiSchema,
@@ -1216,13 +1220,13 @@ impl AngularGenerator {
     }
 }
 
-#[derive(Debug)]
-struct ServiceData {
-    imports: std::collections::HashSet<String>,
-    methods: Vec<String>,
-    response_types: std::collections::HashSet<String>,
-    query_param_types: std::collections::HashSet<String>,
-    has_void_methods: bool,
-    has_header_params: bool,
-    uses_z_methods: bool,
+#[derive(Debug, Default)]
+pub(crate) struct ServiceData {
+    pub(crate) imports: std::collections::HashSet<String>,
+    pub(crate) methods: Vec<String>,
+    pub(crate) response_types: std::collections::HashSet<String>,
+    pub(crate) query_param_types: std::collections::HashSet<String>,
+    pub(crate) has_void_methods: bool,
+    pub(crate) has_header_params: bool,
+    pub(crate) uses_z_methods: bool,
 }
