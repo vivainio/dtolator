@@ -31,6 +31,7 @@ Convert OpenAPI schema JSON files to Zod schema definitions or TypeScript interf
 * `-z`, `--zod` — Generate Zod schemas (creates schema.ts and makes dto.ts import from it)
 * `-a`, `--angular` — Generate Angular API services (creates multiple service files and utilities)
 * `--fetch` — Generate framework-neutral fetch API functions (client.ts plus one module per tag)
+* `--with-react-tanstack-query` — With --fetch, also generate React Query hooks (<tag>-hooks.ts) using @tanstack/react-query
 * `--pydantic` — Generate Pydantic BaseModel classes for Python
 * `--pydantic-version <VERSION>` — Pydantic version to target (1 or 2, default: 1). Implies --pydantic when specified
 

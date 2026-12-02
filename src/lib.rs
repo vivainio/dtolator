@@ -101,6 +101,7 @@ pub struct GenerateOptions {
     pub pydantic_version: PydanticVersion,
     pub with_zod: bool,
     pub with_promises: bool,
+    pub with_react_tanstack_query: bool,
     pub hide_version: bool,
     pub root_name: String,
     pub debug: bool,
@@ -203,6 +204,10 @@ impl GenerateOptions {
 
         if self.with_promises {
             parts.push("--promises".to_string());
+        }
+
+        if self.with_react_tanstack_query {
+            parts.push("--with-react-tanstack-query".to_string());
         }
 
         if self.debug {
@@ -313,6 +318,7 @@ pub fn generate(options: GenerateOptions) -> Result<()> {
         }
         GeneratorType::Fetch => {
             let fetch_generator = FetchGenerator::new()
+                .with_tanstack_query(options.with_react_tanstack_query)
                 .with_zod_validation(options.with_zod)
                 .with_ignore_operation_id(options.ignore_operation_id);
             written_files.extend(write_ts_support_files(
@@ -523,6 +529,10 @@ pub struct Cli {
     #[arg(long)]
     pub fetch: bool,
 
+    /// With --fetch, also generate React Query hooks (<tag>-hooks.ts) using @tanstack/react-query
+    #[arg(long = "with-react-tanstack-query")]
+    pub with_react_tanstack_query: bool,
+
     /// Generate Pydantic BaseModel classes for Python
     #[arg(long)]
     pub pydantic: bool,
@@ -661,6 +671,7 @@ impl Cli {
             pydantic_version: self.pydantic_version.unwrap_or(PydanticVersion::V1),
             with_zod: self.zod,
             with_promises: self.promises,
+            with_react_tanstack_query: self.with_react_tanstack_query,
             hide_version: self.hide_version,
             root_name: self.root.clone(),
             debug: self.debug,
@@ -722,6 +733,12 @@ where
     if cli.fetch && cli.from_openapi.is_none() {
         return Err(anyhow::anyhow!(
             "--fetch flag requires --from-openapi input. Fetch clients need API endpoint information that is only available in OpenAPI specifications."
+        ));
+    }
+
+    if cli.with_react_tanstack_query && !cli.fetch {
+        return Err(anyhow::anyhow!(
+            "--with-react-tanstack-query can only be used with --fetch. Use --fetch --with-react-tanstack-query to generate React Query hooks on top of the fetch client."
         ));
     }
 
@@ -827,6 +844,7 @@ fn build_single_output(cli: &Cli) -> Result<String> {
             .with_ignore_operation_id(options.ignore_operation_id)
             .generate_with_command(&schema, &command_string)?,
         GeneratorType::Fetch => FetchGenerator::new()
+            .with_tanstack_query(options.with_react_tanstack_query)
             .with_zod_validation(options.with_zod)
             .with_ignore_operation_id(options.ignore_operation_id)
             .generate_with_command(&schema, &command_string)?,

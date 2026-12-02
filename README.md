@@ -15,6 +15,7 @@ Code generator that converts OpenAPI schemas, plain JSON, and JSON Schema files 
 | `--zod` / `-z` | Zod schemas + TypeScript DTOs |
 | `--angular` / `-a` | Angular API services |
 | `--fetch` | Framework-neutral `fetch` client (`client.ts` + one module per tag; add `--zod` to validate responses) |
+| `--with-react-tanstack-query` | With `--fetch`: also emit React Query hooks (`useX` queries, `useX` mutations, `getXQueryKey`) |
 | `--pydantic` | Python Pydantic models |
 | `--python-dict` | Python TypedDict definitions |
 | `--dotnet` | C# classes (System.Text.Json) |
@@ -66,6 +67,9 @@ dtolator --from-openapi schema.json --zod -o ./output
 
 # Plain fetch client (works in any framework, Node 18+, Deno, Bun)
 dtolator --from-openapi schema.json -o ./src/api --fetch --zod
+
+# ...plus React Query hooks (<tag>-hooks.ts, needs @tanstack/react-query v5)
+dtolator --from-openapi schema.json -o ./src/api --fetch --zod --with-react-tanstack-query
 
 # Angular services with Zod validation and promises
 dtolator --from-openapi schema.json -o ./src/app/api --angular --zod --promises

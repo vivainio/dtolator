@@ -15,7 +15,43 @@ use std::collections::BTreeMap;
 
 pub const CLIENT_FILE: &str = "client.ts";
 
+#[derive(Clone, Copy, PartialEq)]
+enum ParamKind {
+    Path,
+    Query,
+    JsonBody,
+    FormBody,
+    Header,
+}
+
+/// One positional argument of a generated API function (excluding the trailing `options`).
+struct Param {
+    name: String,
+    ty: String,
+    optional: bool,
+    kind: ParamKind,
+}
+
+impl Param {
+    /// `name?: T`, or `name: T | undefined` when a required parameter follows (TS forbids
+    /// required parameters after optional ones).
+    fn declaration(&self, required_follows: bool) -> String {
+        match (self.optional, required_follows) {
+            (false, _) => format!("{}: {}", self.name, self.ty),
+            (true, false) => format!("{}?: {}", self.name, self.ty),
+            (true, true) => format!("{}: {} | undefined", self.name, self.ty),
+        }
+    }
+
+    /// Declaration used inside an object type (variables of a mutation hook).
+    fn field(&self) -> String {
+        let marker = if self.optional { "?" } else { "" };
+        format!("{}{marker}: {}", self.name, self.ty)
+    }
+}
+
 pub struct FetchGenerator {
+    tanstack_query: bool,
     with_zod: bool,
     ignore_operation_id: bool,
     /// Reused for naming, type resolution and FormData emission shared with the Angular generator.
@@ -31,10 +67,17 @@ impl Default for FetchGenerator {
 impl FetchGenerator {
     pub fn new() -> Self {
         Self {
+            tanstack_query: false,
             with_zod: false,
             ignore_operation_id: false,
             helpers: AngularGenerator::new(),
         }
+    }
+
+    /// Also emit `<tag>-hooks.ts` files with TanStack Query hooks wrapping the fetch functions.
+    pub fn with_tanstack_query(mut self, enabled: bool) -> Self {
+        self.tanstack_query = enabled;
+        self
     }
 
     pub fn with_zod_validation(mut self, with_zod: bool) -> Self {
@@ -57,19 +100,33 @@ impl FetchGenerator {
         command: &str,
     ) -> Result<Vec<(String, String)>> {
         let mut services: BTreeMap<String, ServiceData> = BTreeMap::new();
+        let mut hooks: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
         if let Some(paths) = &schema.paths {
             for (path, item) in paths {
                 for (method, operation) in Self::operations(item) {
-                    self.add_operation(&mut services, method, path, operation, schema)?;
+                    let tag = self.add_operation(&mut services, method, path, operation, schema)?;
+                    if self.tanstack_query {
+                        hooks
+                            .entry(tag)
+                            .or_default()
+                            .push(self.generate_hook(method, path, operation)?);
+                    }
                 }
             }
         }
 
         let mut files = vec![(CLIENT_FILE.to_string(), client_runtime(command))];
         for (tag, data) in &services {
-            let file_name = self.helpers.to_kebab_case(&format!("{tag}-api"));
-            files.push((format!("{file_name}.ts"), self.render_module(data, command)));
+            let stem = self.helpers.to_kebab_case(&format!("{tag}-api"));
+            files.push((format!("{stem}.ts"), self.render_module(data, command)));
+            if let Some(tag_hooks) = hooks.get(tag) {
+                let hooks_stem = self.helpers.to_kebab_case(&format!("{tag}-hooks"));
+                files.push((
+                    format!("{hooks_stem}.ts"),
+                    self.render_hooks_module(data, tag_hooks, &stem, command),
+                ));
+            }
         }
         Ok(files)
     }
@@ -94,14 +151,14 @@ impl FetchGenerator {
         path: &str,
         operation: &Operation,
         schema: &OpenApiSchema,
-    ) -> Result<()> {
+    ) -> Result<String> {
         let tag = operation
             .tags
             .as_ref()
             .and_then(|tags| tags.first())
             .cloned()
             .unwrap_or_else(|| "Default".to_string());
-        let data = services.entry(tag).or_default();
+        let data = services.entry(tag.clone()).or_default();
 
         let return_type = self.helpers.get_return_type(operation)?;
         if self.with_zod && return_type.ends_with("[]") {
@@ -110,7 +167,7 @@ impl FetchGenerator {
         self.helpers.collect_imports(operation, data)?;
         data.methods
             .push(self.generate_function(method, path, operation, schema)?);
-        Ok(())
+        Ok(tag)
     }
 
     fn generate_function(
@@ -122,11 +179,12 @@ impl FetchGenerator {
     ) -> Result<String> {
         let name = self.helpers.get_method_name(operation);
         let return_type = self.helpers.get_return_type(operation)?;
-        let (params, call_args) = self.parameters(operation)?;
+        let params = self.parameters(operation)?;
+        let signature = self.signature(&params);
 
         let mut out = self.tsdoc(http_method, path, operation, &return_type)?;
         out.push_str(&format!(
-            "export async function {name}({params}): Promise<{return_type}> {{\n"
+            "export async function {name}({signature}): Promise<{return_type}> {{\n"
         ));
 
         let is_multipart = operation
@@ -155,7 +213,15 @@ impl FetchGenerator {
             }
             args.push("formData".to_string());
         }
-        args.extend(call_args);
+        for p in &params {
+            match p.kind {
+                ParamKind::Query => args.push("query: queryParams".to_string()),
+                ParamKind::JsonBody => args.push("body: dto".to_string()),
+                ParamKind::Header => args.push("headers".to_string()),
+                ParamKind::Path | ParamKind::FormBody => {}
+            }
+        }
+        args.push("options".to_string());
 
         let call = format!("request({{ {} }})", args.join(", "));
         let schema_expr = self.response_schema_expr(&return_type);
@@ -179,45 +245,48 @@ impl FetchGenerator {
         })
     }
 
-    /// Function parameter list and the extra `request({...})` entries it contributes.
-    fn parameters(&self, operation: &Operation) -> Result<(String, Vec<String>)> {
+    /// Positional parameters of the API function, in call order.
+    fn parameters(&self, operation: &Operation) -> Result<Vec<Param>> {
         let mut params = Vec::new();
-        let mut args = Vec::new();
         let all: &[Parameter] = operation.parameters.as_deref().unwrap_or(&[]);
 
         for p in all.iter().filter(|p| p.location == "path") {
-            let ty = self.helpers.get_parameter_type(p);
-            params.push(format!("{}: {ty}", self.helpers.to_camel_case(&p.name)));
+            params.push(Param {
+                name: self.helpers.to_camel_case(&p.name),
+                ty: self.helpers.get_parameter_type(p),
+                optional: false,
+                kind: ParamKind::Path,
+            });
         }
 
         let query: Vec<&Parameter> = all.iter().filter(|p| p.location == "query").collect();
         if !query.is_empty() {
-            let optional = if query.iter().any(|p| p.required.unwrap_or(false)) {
-                ""
-            } else {
-                "?"
-            };
-            let ty =
-                TypeScriptGenerator::query_param_type_name(operation, self.ignore_operation_id)
-                    .unwrap_or_else(|| inline_type(&self.helpers, &query, false));
-            params.push(format!("queryParams{optional}: {ty}"));
-            args.push("query: queryParams".to_string());
+            params.push(Param {
+                name: "queryParams".to_string(),
+                ty: TypeScriptGenerator::query_param_type_name(operation, self.ignore_operation_id)
+                    .unwrap_or_else(|| inline_type(&self.helpers, &query, false)),
+                optional: !query.iter().any(|p| p.required.unwrap_or(false)),
+                kind: ParamKind::Query,
+            });
         }
 
         if let Some(body) = &operation.request_body {
-            let (var, media) = if let Some(m) = body.content.get("application/json") {
-                ("dto", Some(m))
+            let (name, kind, media) = if let Some(m) = body.content.get("application/json") {
+                ("dto", ParamKind::JsonBody, Some(m))
             } else {
-                ("data", body.content.get("multipart/form-data"))
+                (
+                    "data",
+                    ParamKind::FormBody,
+                    body.content.get("multipart/form-data"),
+                )
             };
             if let Some(schema) = media.and_then(|m| m.schema.as_ref()) {
-                params.push(format!(
-                    "{var}: {}",
-                    self.helpers.get_schema_type_name(schema)
-                ));
-                if var == "dto" {
-                    args.push("body: dto".to_string());
-                }
+                params.push(Param {
+                    name: name.to_string(),
+                    ty: self.helpers.get_schema_type_name(schema),
+                    optional: false,
+                    kind,
+                });
             }
         }
 
@@ -226,13 +295,29 @@ impl FetchGenerator {
             let ty =
                 TypeScriptGenerator::header_param_type_name(operation, self.ignore_operation_id)
                     .unwrap_or_else(|| inline_type(&self.helpers, &headers, true));
-            params.push(format!("headers?: {ty} & Record<string, string>"));
-            args.push("headers".to_string());
+            params.push(Param {
+                name: "headers".to_string(),
+                ty: format!("{ty} & Record<string, string>"),
+                optional: true,
+                kind: ParamKind::Header,
+            });
         }
+        Ok(params)
+    }
 
-        params.push("options?: RequestOptions".to_string());
-        args.push("options".to_string());
-        Ok((params.join(", "), args))
+    /// TS parameter list for `params` followed by `trailing` (already formatted) entries.
+    fn declarations(params: &[Param], trailing: &[&str]) -> String {
+        let mut out: Vec<String> = params
+            .iter()
+            .enumerate()
+            .map(|(i, p)| p.declaration(params[i + 1..].iter().any(|q| !q.optional)))
+            .collect();
+        out.extend(trailing.iter().map(|t| t.to_string()));
+        out.join(", ")
+    }
+
+    fn signature(&self, params: &[Param]) -> String {
+        Self::declarations(params, &["options?: RequestOptions"])
     }
 
     fn tsdoc(
@@ -298,15 +383,8 @@ impl FetchGenerator {
         Ok(doc.build())
     }
 
-    fn render_module(&self, data: &ServiceData, command: &str) -> String {
-        let mut out = format!("// Generated by {command}\n// Do not modify manually\n\n");
-        let mut imports = ImportGenerator::new();
-        imports.add_import("./client", "request", false);
-        imports.add_import("./client", "RequestOptions", true);
-        if self.with_zod && data.uses_z_methods {
-            imports.add_import("zod", "z", false);
-        }
-
+    /// Imports of the DTO/schema types this tag's operations mention.
+    fn add_type_imports(&self, imports: &mut ImportGenerator, data: &ServiceData) {
         let mut names: Vec<&String> = data.imports.iter().collect();
         names.sort();
         for name in names {
@@ -318,6 +396,17 @@ impl FetchGenerator {
             };
             imports.add_import(source, name, true);
         }
+    }
+
+    fn render_module(&self, data: &ServiceData, command: &str) -> String {
+        let mut out = format!("// Generated by {command}\n// Do not modify manually\n\n");
+        let mut imports = ImportGenerator::new();
+        imports.add_import("./client", "request", false);
+        imports.add_import("./client", "RequestOptions", true);
+        if self.with_zod && data.uses_z_methods {
+            imports.add_import("zod", "z", false);
+        }
+        self.add_type_imports(&mut imports, data);
         if self.with_zod {
             let mut schemas: Vec<&String> = data.response_types.iter().collect();
             schemas.sort();
@@ -329,6 +418,142 @@ impl FetchGenerator {
         out.push('\n');
         out.push_str(&data.methods.join("\n"));
         out
+    }
+
+    fn render_hooks_module(
+        &self,
+        data: &ServiceData,
+        hooks: &[String],
+        api_stem: &str,
+        command: &str,
+    ) -> String {
+        let mut out = format!("// Generated by {command}\n// Do not modify manually\n\n");
+        let mut imports = ImportGenerator::new();
+        let all = hooks.join("\n");
+        for (symbol, is_type) in [
+            ("useQuery", false),
+            ("useMutation", false),
+            ("UseQueryOptions", true),
+            ("UseMutationOptions", true),
+        ] {
+            if all.contains(&format!("{symbol}<")) {
+                imports.add_import("@tanstack/react-query", symbol, is_type);
+            }
+        }
+        imports.add_import("./client", "ApiError", true);
+        imports.add_import("./client", "RequestOptions", true);
+        let fn_names = data
+            .methods
+            .iter()
+            .filter_map(|m| m.split("export async function ").nth(1))
+            .filter_map(|rest| rest.split('(').next());
+        for name in fn_names {
+            imports.add_import(&format!("./{api_stem}"), name, false);
+        }
+        self.add_type_imports(&mut imports, data);
+        out.push_str(&imports.generate());
+        out.push('\n');
+        out.push_str(&all);
+        out
+    }
+
+    /// TanStack Query hook (plus query-key helper for reads) wrapping one API function.
+    fn generate_hook(
+        &self,
+        http_method: &str,
+        path: &str,
+        operation: &Operation,
+    ) -> Result<String> {
+        let fn_name = self.helpers.get_method_name(operation);
+        let pascal = {
+            let mut chars = fn_name.chars();
+            chars
+                .next()
+                .map(|c| c.to_uppercase().collect::<String>() + chars.as_str())
+                .unwrap_or_default()
+        };
+        let return_type = self.helpers.get_return_type(operation)?;
+        let params = self.parameters(operation)?;
+        let call_args = |extra: &str| -> String {
+            let mut names: Vec<String> = params.iter().map(|p| p.name.clone()).collect();
+            names.push(extra.to_string());
+            names.join(", ")
+        };
+
+        let mut out = String::new();
+        let summary = operation.summary.as_deref().unwrap_or(&fn_name);
+        out.push_str(&format!("/** {summary} (`{http_method} {path}`) */\n"));
+
+        if http_method == "GET" {
+            let key_params: Vec<&Param> = params
+                .iter()
+                .filter(|p| matches!(p.kind, ParamKind::Path | ParamKind::Query))
+                .collect();
+            let key_decls = key_params
+                .iter()
+                .enumerate()
+                .map(|(i, p)| p.declaration(key_params[i + 1..].iter().any(|q| !q.optional)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let key_parts =
+                std::iter::once(format!("`{}`", self.helpers.format_path_template(path)))
+                    .chain(
+                        key_params
+                            .iter()
+                            .filter(|p| p.kind == ParamKind::Query)
+                            .map(|p| p.name.clone()),
+                    )
+                    .collect::<Vec<_>>()
+                    .join(", ");
+            let key_args = key_params
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+
+            out.push_str(&format!(
+                "export const get{pascal}QueryKey = ({key_decls}) => [{key_parts}] as const;\n\n"
+            ));
+            let query_opts = format!(
+                "query?: Omit<UseQueryOptions<{return_type}, ApiError, {return_type}, ReturnType<typeof get{pascal}QueryKey>>, \"queryKey\" | \"queryFn\">; request?: RequestOptions"
+            );
+            let decls = Self::declarations(&params, &[&format!("options?: {{ {query_opts} }}")]);
+            out.push_str(&format!(
+                "export function use{pascal}({decls}) {{\n  return useQuery<{return_type}, ApiError, {return_type}, ReturnType<typeof get{pascal}QueryKey>>({{\n    queryKey: get{pascal}QueryKey({key_args}),\n    queryFn: ({{ signal }}) => {fn_name}({}),\n    ...options?.query,\n  }});\n}}\n",
+                call_args("{ ...options?.request, signal }")
+            ));
+        } else {
+            let vars_ty = if params.is_empty() {
+                "void".to_string()
+            } else {
+                format!(
+                    "{{ {} }}",
+                    params
+                        .iter()
+                        .map(Param::field)
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                )
+            };
+            let mutation_opts = format!(
+                "mutation?: Omit<UseMutationOptions<{return_type}, ApiError, {vars_ty}>, \"mutationFn\">; request?: RequestOptions"
+            );
+            let (fn_params, fn_args) = if params.is_empty() {
+                (String::new(), "options?.request".to_string())
+            } else {
+                let args = params
+                    .iter()
+                    .map(|p| format!("vars.{}", p.name))
+                    .chain(std::iter::once("options?.request".to_string()))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                (format!("vars: {vars_ty}"), args)
+            };
+            out.push_str(&format!(
+                "export function use{pascal}(options?: {{ {mutation_opts} }}) {{\n  return useMutation<{return_type}, ApiError, {vars_ty}>({{\n    mutationFn: ({fn_params}) => {fn_name}({fn_args}),\n    ...options?.mutation,\n  }});\n}}\n"
+            ));
+        }
+        Ok(out)
     }
 }
 
