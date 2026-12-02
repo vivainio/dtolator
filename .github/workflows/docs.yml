@@ -8,6 +8,7 @@ on:
       - 'zensical.toml'
       - 'requirements-docs.txt'
       - '.github/workflows/docs.yml'
+  workflow_dispatch:
 permissions:
   contents: read
 
@@ -28,12 +29,12 @@ jobs:
       - run: fix-zensical
       - run: zensical build --clean --strict
       - uses: actions/upload-pages-artifact@v5
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         with:
           path: site
 
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:
