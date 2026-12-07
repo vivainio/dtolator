@@ -395,10 +395,12 @@ impl AngularGenerator {
                 let response_schema_name = if return_type == "unknown[]" {
                     // For unknown arrays, we can't validate the schema, so just skip validation
                     "z.array(z.unknown())".to_string()
-                } else if return_type.ends_with("[]") {
-                    // For typed arrays, create array schema
-                    let base_type = &return_type[..return_type.len() - 2];
-                    format!("z.array({base_type}Schema)")
+                } else if let Some(item_type) = return_type.strip_suffix("[]") {
+                    let item_schema = match item_type {
+                        "string" | "number" | "boolean" => format!("z.{item_type}()"),
+                        _ => format!("{item_type}Schema"),
+                    };
+                    format!("z.array({item_schema})")
                 } else {
                     // For single types, use the standard schema
                     format!("{return_type}Schema")

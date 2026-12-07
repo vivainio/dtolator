@@ -1075,6 +1075,83 @@ fn test_suite() {
 }
 
 #[test]
+fn test_angular_zod_primitive_array_responses() {
+    let dir = tempfile::TempDir::new().expect("temp dir");
+    let spec = dir.path().join("spec.json");
+    let cases = [
+        ("strings", serde_json::json!({"type": "string"}), "string"),
+        (
+            "integers",
+            serde_json::json!({"type": "integer", "format": "int32"}),
+            "number",
+        ),
+        ("numbers", serde_json::json!({"type": "number"}), "number"),
+        (
+            "booleans",
+            serde_json::json!({"type": "boolean"}),
+            "boolean",
+        ),
+        (
+            "uuids",
+            serde_json::json!({"type": "string", "format": "uuid"}),
+            "string",
+        ),
+    ];
+    let mut document = serde_json::json!({
+        "openapi": "3.0.1",
+        "info": {"title": "Primitive arrays", "version": "1.0"},
+        "paths": {}
+    });
+    for (name, items, _) in &cases {
+        document["paths"][format!("/{name}")] = serde_json::json!({
+            "get": {
+                "tags": [name],
+                "operationId": format!("get_{name}"),
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {"type": "array", "items": items}
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+    fs::write(&spec, document.to_string()).expect("write OpenAPI spec");
+
+    for promises in [false, true] {
+        let out = dir
+            .path()
+            .join(if promises { "promises" } else { "observables" });
+        let mut args = vec![
+            "dtolator",
+            "--from-openapi",
+            spec.to_str().unwrap(),
+            "-o",
+            out.to_str().unwrap(),
+            "--angular",
+            "--zod",
+            "--api-url-variable",
+            "API_URL",
+        ];
+        if promises {
+            args.push("--promises");
+        }
+        dtolator::run_cli_with_args(args).expect("generate Angular client");
+
+        for (name, _, primitive) in &cases {
+            let client = fs::read_to_string(out.join(format!("{name}-api.ts")))
+                .expect("read generated Angular client");
+            let expected = format!("map(response => z.array(z.{primitive}()).parse(response))");
+            assert!(client.contains(&expected), "{name}: expected {expected}");
+        }
+    }
+}
+
+#[test]
 fn test_output_file_writes_single_file() {
     let dir = tempfile::TempDir::new().expect("temp dir");
     let out = dir.path().join("models.rs");
