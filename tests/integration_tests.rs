@@ -176,6 +176,16 @@ impl TestSuite {
                 expected_dir: "output-samples/angular-promises-with-zod".to_string(),
             },
             TestCase {
+                name: "Angular Primitive Array Responses with Zod".to_string(),
+                input_file: "input-files/openapi/primitive-array-responses.json".to_string(),
+                command_args: vec![
+                    "--angular".to_string(),
+                    "--zod".to_string(),
+                    "--promises".to_string(),
+                ],
+                expected_dir: "output-samples/angular/primitive-array-responses".to_string(),
+            },
+            TestCase {
                 name: "Angular Promises without Zod".to_string(),
                 input_file: "input-files/openapi/simple-sample.json".to_string(),
                 command_args: vec!["--angular".to_string(), "--promises".to_string()],
@@ -1072,6 +1082,49 @@ fn test_suite() {
         "{} test(s) failed! See output above for details.",
         suite.failed_tests
     );
+}
+
+#[test]
+fn test_angular_zod_primitive_array_responses() {
+    let dir = tempfile::TempDir::new().expect("temp dir");
+    let cases = [
+        ("strings", "z.string()"),
+        (
+            "integers",
+            "z.number().int().min(-2147483648).max(2147483647)",
+        ),
+        ("numbers", "z.number()"),
+        ("booleans", "z.boolean()"),
+        ("uuids", "z.guid()"),
+    ];
+
+    for promises in [false, true] {
+        let out = dir
+            .path()
+            .join(if promises { "promises" } else { "observables" });
+        let mut args = vec![
+            "dtolator",
+            "--from-openapi",
+            "input-files/openapi/primitive-array-responses.json",
+            "-o",
+            out.to_str().unwrap(),
+            "--angular",
+            "--zod",
+            "--api-url-variable",
+            "API_URL",
+        ];
+        if promises {
+            args.push("--promises");
+        }
+        dtolator::run_cli_with_args(args).expect("generate Angular client");
+
+        for (name, item_schema) in cases {
+            let client = fs::read_to_string(out.join(format!("{name}-api.ts")))
+                .expect("read generated Angular client");
+            let expected = format!("map(response => z.array({item_schema}).parse(response))");
+            assert!(client.contains(&expected), "{name}: expected {expected}");
+        }
+    }
 }
 
 #[test]
