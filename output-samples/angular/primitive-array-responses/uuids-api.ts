@@ -27,7 +27,7 @@ export class uuidsApi {
     const url = `${this.baseUrl}/uuids`;
     return lastValueFrom(this.http.get<string[]>(url, { headers })
       .pipe(
-        map(response => z.array(z.string()).parse(response))
+        map(response => z.array(z.guid()).parse(response))
       ));
   }
 

@@ -3,7 +3,7 @@ use crate::generators::Generator;
 use crate::generators::common::{self, summary_to_camel_case};
 use crate::generators::import_generator::ImportGenerator;
 use crate::generators::typescript::TypeScriptGenerator;
-use crate::openapi::{OpenApiSchema, Operation, Parameter, schema_type_str};
+use crate::openapi::{OpenApiSchema, Operation, Parameter, Schema, schema_type_str};
 use anyhow::Result;
 use std::collections::BTreeMap;
 
@@ -396,9 +396,31 @@ impl AngularGenerator {
                     // For unknown arrays, we can't validate the schema, so just skip validation
                     "z.array(z.unknown())".to_string()
                 } else if let Some(item_type) = return_type.strip_suffix("[]") {
-                    let item_schema = match item_type {
-                        "string" | "number" | "boolean" => format!("z.{item_type}()"),
-                        _ => format!("{item_type}Schema"),
+                    let items = match Self::response_schema(operation) {
+                        Some(Schema::Object { items, .. }) => items.as_deref(),
+                        _ => None,
+                    };
+                    let item_schema = match items {
+                        Some(Schema::Object {
+                            schema_type,
+                            format,
+                            ..
+                        }) if schema_type_str(schema_type) == Some("integer") => {
+                            if format.as_deref() == Some("int32") {
+                                format!("z.number().int().min({}).max({})", i32::MIN, i32::MAX)
+                            } else {
+                                "z.number().int()".to_string()
+                            }
+                        }
+                        Some(Schema::Object { format, .. })
+                            if item_type == "string" && format.as_deref() == Some("uuid") =>
+                        {
+                            "z.guid()".to_string()
+                        }
+                        _ => match item_type {
+                            "string" | "number" | "boolean" => format!("z.{item_type}()"),
+                            _ => format!("{item_type}Schema"),
+                        },
                     };
                     format!("z.array({item_schema})")
                 } else {
@@ -611,15 +633,21 @@ impl AngularGenerator {
     }
 
     pub(crate) fn get_return_type(&self, operation: &Operation) -> Result<String> {
-        if let Some(responses) = &operation.responses
-            && let Some(success_response) = responses.get("200").or_else(|| responses.get("201"))
-            && let Some(content) = &success_response.content
-            && let Some(media_type) = content.get("application/json")
-            && let Some(schema) = &media_type.schema
-        {
-            return Ok(self.get_schema_type_name(schema));
-        }
-        Ok("void".to_string())
+        Ok(Self::response_schema(operation)
+            .map(|schema| self.get_schema_type_name(schema))
+            .unwrap_or_else(|| "void".to_string()))
+    }
+
+    fn response_schema(operation: &Operation) -> Option<&Schema> {
+        let responses = operation.responses.as_ref()?;
+        responses
+            .get("200")
+            .or_else(|| responses.get("201"))?
+            .content
+            .as_ref()?
+            .get("application/json")?
+            .schema
+            .as_ref()
     }
 
     fn get_request_body(&self, operation: &Operation) -> Result<String> {
@@ -640,12 +668,7 @@ impl AngularGenerator {
         service_data: &mut ServiceData,
     ) -> Result<()> {
         // Collect response types (always import both type and schema when using Zod)
-        if let Some(responses) = &operation.responses
-            && let Some(success_response) = responses.get("200").or_else(|| responses.get("201"))
-            && let Some(content) = &success_response.content
-            && let Some(media_type) = content.get("application/json")
-            && let Some(schema) = &media_type.schema
-        {
+        if let Some(schema) = Self::response_schema(operation) {
             let mut deps = std::collections::HashSet::<String>::new();
             common::collect_dependencies_recursive(schema, &mut deps);
             for type_name in deps {

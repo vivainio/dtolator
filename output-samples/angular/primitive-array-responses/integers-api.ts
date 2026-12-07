@@ -27,7 +27,7 @@ export class integersApi {
     const url = `${this.baseUrl}/integers`;
     return lastValueFrom(this.http.get<number[]>(url, { headers })
       .pipe(
-        map(response => z.array(z.number()).parse(response))
+        map(response => z.array(z.number().int().min(-2147483648).max(2147483647)).parse(response))
       ));
   }
 

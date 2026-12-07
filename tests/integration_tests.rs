@@ -1088,11 +1088,14 @@ fn test_suite() {
 fn test_angular_zod_primitive_array_responses() {
     let dir = tempfile::TempDir::new().expect("temp dir");
     let cases = [
-        ("strings", "string"),
-        ("integers", "number"),
-        ("numbers", "number"),
-        ("booleans", "boolean"),
-        ("uuids", "string"),
+        ("strings", "z.string()"),
+        (
+            "integers",
+            "z.number().int().min(-2147483648).max(2147483647)",
+        ),
+        ("numbers", "z.number()"),
+        ("booleans", "z.boolean()"),
+        ("uuids", "z.guid()"),
     ];
 
     for promises in [false, true] {
@@ -1115,10 +1118,10 @@ fn test_angular_zod_primitive_array_responses() {
         }
         dtolator::run_cli_with_args(args).expect("generate Angular client");
 
-        for (name, primitive) in cases {
+        for (name, item_schema) in cases {
             let client = fs::read_to_string(out.join(format!("{name}-api.ts")))
                 .expect("read generated Angular client");
-            let expected = format!("map(response => z.array(z.{primitive}()).parse(response))");
+            let expected = format!("map(response => z.array({item_schema}).parse(response))");
             assert!(client.contains(&expected), "{name}: expected {expected}");
         }
     }
