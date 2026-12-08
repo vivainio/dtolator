@@ -234,23 +234,28 @@ impl GenerateOptions {
     }
 }
 
+fn read_openapi_schema(path: &Path) -> Result<OpenApiSchema> {
+    let content = std::fs::read_to_string(path)
+        .with_context(|| format!("Failed to read OpenAPI file: {}", path.display()))?;
+    let extension = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default();
+    if extension.eq_ignore_ascii_case("yaml") || extension.eq_ignore_ascii_case("yml") {
+        serde_yaml_ng::from_str(&content)
+            .with_context(|| format!("Failed to parse OpenAPI schema YAML: {}", path.display()))
+    } else {
+        serde_json::from_str(&content)
+            .with_context(|| format!("Failed to parse OpenAPI schema JSON: {}", path.display()))
+    }
+}
+
 /// Library entry point for generation. This mirrors the directory-output behavior of the CLI.
 pub fn generate(options: GenerateOptions) -> Result<()> {
     let ts_enum_style = options.ts_enum_style;
     // Read and parse the input file into an OpenApiSchema
     let schema = match options.input_type {
-        InputType::OpenApi => {
-            let input_content =
-                std::fs::read_to_string(&options.input_path).with_context(|| {
-                    format!(
-                        "Failed to read OpenAPI file: {}",
-                        options.input_path.display()
-                    )
-                })?;
-
-            serde_json::from_str::<OpenApiSchema>(&input_content)
-                .with_context(|| "Failed to parse OpenAPI schema JSON")?
-        }
+        InputType::OpenApi => read_openapi_schema(&options.input_path)?,
         InputType::Json => {
             let input_content =
                 std::fs::read_to_string(&options.input_path).with_context(|| {
@@ -679,10 +684,7 @@ where
 
     // Handle subcommands first
     if let Some(Command::Peek { file }) = &cli.command {
-        let input_content = std::fs::read_to_string(file)
-            .with_context(|| format!("Failed to read file: {}", file.display()))?;
-        let schema: OpenApiSchema = serde_json::from_str(&input_content)
-            .with_context(|| "Failed to parse OpenAPI schema JSON")?;
+        let schema = read_openapi_schema(file)?;
         let schema = extract_inline_request_schemas(schema)?;
         let output = MarkdownGenerator::minimal().generate_with_command(&schema, "")?;
         print!("{output}");
@@ -779,10 +781,7 @@ where
 /// selected generator. Shared by stdout output and `--output-file`.
 fn build_single_output(cli: &Cli) -> Result<String> {
     let schema = if let Some(openapi_path) = &cli.from_openapi {
-        let input_content = std::fs::read_to_string(openapi_path)
-            .with_context(|| format!("Failed to read OpenAPI file: {}", openapi_path.display()))?;
-        serde_json::from_str::<OpenApiSchema>(&input_content)
-            .with_context(|| "Failed to parse OpenAPI schema JSON")?
+        read_openapi_schema(openapi_path)?
     } else if let Some(json_path) = &cli.from_json {
         let input_content = std::fs::read_to_string(json_path)
             .with_context(|| format!("Failed to read JSON file: {}", json_path.display()))?;
