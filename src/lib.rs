@@ -242,7 +242,7 @@ fn read_openapi_schema(path: &Path) -> Result<OpenApiSchema> {
         .and_then(|ext| ext.to_str())
         .unwrap_or_default();
     if extension.eq_ignore_ascii_case("yaml") || extension.eq_ignore_ascii_case("yml") {
-        serde_yaml_ng::from_str(&content)
+        serde_saphyr::from_str(&content)
             .with_context(|| format!("Failed to parse OpenAPI schema YAML: {}", path.display()))
     } else {
         serde_json::from_str(&content)
